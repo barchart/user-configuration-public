@@ -48,6 +48,10 @@ class PageModel {
 	}
 
 	async connect() {
+		if (!this.canConnect()) {
+			return;
+		}
+
 		this.disconnect();
 
 		this.#connecting(true);
