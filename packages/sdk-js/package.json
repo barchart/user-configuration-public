@@ -2,6 +2,21 @@
   "name": "@barchart/user-configuration-client-js",
   "version": "2.4.1",
   "description": "JavaScript SDK for Barchart's User Preference Service",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./*": {
+      "default": "./lib/*.js"
+    },
+    "./*.js": {
+      "default": "./lib/*.js"
+    }
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "homepage": "https://github.com/barchart/user-configuration-client-js#readme",
   "author": {
     "name": "Bryan Ingle",
@@ -16,9 +31,10 @@
     }
   ],
   "scripts": {
-    "lint": "gulp lint",
-    "postversion": "lerna publish from-package",
-    "version": "gulp embed-version"
+    "build": "esbuild example/js/startup.js --bundle --minify --target=es2018 --outfile=example/example.js",
+    "lint": "eslint .",
+    "version": "node ../../tools/embed-version.js",
+    "postversion": "lerna publish from-package"
   },
   "repository": {
     "type": "git",
@@ -31,26 +47,10 @@
     "SDK"
   ],
   "dependencies": {
-    "@barchart/common-js": "^4.23.0"
+    "@barchart/common-js": "^6.0.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.19.1",
-    "babelify": "^10.0.0",
-    "browserify": "^16.5.2",
-    "gulp": "^4.0.2",
-    "gulp-jshint": "^2.1.0",
-    "gulp-replace": "^0.6.1",
-    "jshint": "^2.13.5",
-    "merge-stream": "^2.0.0",
-    "vinyl-buffer": "^1.0.1",
-    "vinyl-source-stream": "^2.0.0"
-  },
-  "browserify": {
-    "transform": [
-      [
-        "babelify"
-      ]
-    ]
+    "esbuild": "^0.28.2"
   },
   "license": "MIT"
 }
