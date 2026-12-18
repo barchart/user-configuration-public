@@ -1,10 +1,5 @@
-const UserConfigurationGateway = require('./gateway/UserConfigurationGateway');
+import UserConfigurationGateway from './gateway/UserConfigurationGateway.js';
 
-module.exports = (() => {
-	'use strict';
+const version = '2.4.1';
 
-	return {
-		UserConfigurationGateway: UserConfigurationGateway,
-		version: '2.4.1'
-	};
-})();
+export { UserConfigurationGateway, version };

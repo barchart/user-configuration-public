@@ -1,168 +1,180 @@
-const assert = require('@barchart/common-js/lang/assert'),
-	Disposable = require('@barchart/common-js/lang/Disposable'),
-	is = require('@barchart/common-js/lang/is'),
-	random = require('@barchart/common-js/lang/random'),
-	Scheduler = require('@barchart/common-js/timing/Scheduler');
+import * as assert from '@barchart/common-js/lang/assert.js';
+import Disposable from '@barchart/common-js/lang/Disposable.js';
+import * as is from '@barchart/common-js/lang/is.js';
+import * as random from '@barchart/common-js/lang/random.js';
+import Scheduler from '@barchart/common-js/timing/Scheduler.js';
 
-const EndpointBuilder = require('@barchart/common-js/api/http/builders/EndpointBuilder'),
-	Gateway = require('@barchart/common-js/api/http/Gateway'),
-	ProtocolType = require('@barchart/common-js/api/http/definitions/ProtocolType'),
-	ResponseInterceptor = require('@barchart/common-js/api/http/interceptors/ResponseInterceptor'),
-	VerbType = require('@barchart/common-js/api/http/definitions/VerbType');
+import EndpointBuilder from '@barchart/common-js/api/http/builders/EndpointBuilder.js';
+import Gateway from '@barchart/common-js/api/http/Gateway.js';
+import ProtocolType from '@barchart/common-js/api/http/definitions/ProtocolType.js';
+import ResponseInterceptor from '@barchart/common-js/api/http/interceptors/ResponseInterceptor.js';
+import VerbType from '@barchart/common-js/api/http/definitions/VerbType.js';
 
-const Configuration = require('../common/Configuration');
+import Configuration from '../common/Configuration.js';
 
-module.exports = (() => {
-	'use strict';
+const DEFAULT_REFRESH_INTERVAL_MILLISECONDS = 5 * 60 * 1000;
 
-	const DEFAULT_REFRESH_INTERVAL_MILLISECONDS = 5 * 60 * 1000;
-	
+/**
+ * Generates and caches a signed token (using a delegate). The cached token
+ * is refreshed periodically.
+ *
+ * @public
+ * @exported
+ * @param {Callbacks.JwtTokenGenerator} tokenGenerator - An anonymous function which returns a signed JWT token.
+ * @param {Number=} refreshInterval - The number of milliseconds which must pass before a new JWT token is generated. A zero value means the token should never be refreshed. A null or undefined value means the token is not cached.
+ */
+export default class JwtProvider extends Disposable {
+	#tokenGenerator;
+
+	#tokenPromise;
+
+	#refreshTimestamp;
+	#refreshPending;
+
+	#refreshInterval;
+	#refreshJitter;
+
+	#scheduler;
+
+	constructor(tokenGenerator, refreshInterval) {
+		super();
+
+		assert.argumentIsRequired(tokenGenerator, 'tokenGenerator', Function);
+		assert.argumentIsOptional(refreshInterval, 'refreshInterval', Number);
+
+		this.#tokenGenerator = tokenGenerator;
+
+		this.#tokenPromise = null;
+
+		this.#refreshTimestamp = null;
+		this.#refreshPending = false;
+
+		if (is.number(refreshInterval)) {
+			this.#refreshInterval = Math.max(refreshInterval || 0, 0);
+			this.#refreshJitter = random.range(0, Math.floor(this.#refreshInterval / 10));
+		} else {
+			this.#refreshInterval = null;
+			this.#refreshJitter = null;
+		}
+
+		this.#scheduler = new Scheduler();
+	}
+
 	/**
-	 * Generates and caches a signed token (using a delegate). The cached token
-	 * is refreshed periodically.
+	 * Reads the current token, refreshing if necessary.
 	 *
 	 * @public
+	 * @async
+	 * @returns {Promise<String>}
+	 */
+	async getToken() {
+		if (this.#refreshPending) {
+			return this.#tokenPromise;
+		}
+
+		if (this.#tokenPromise === null || this.#refreshInterval === null || (this.#refreshInterval > 0 && JwtProvider.#getTime() > (this.#refreshTimestamp + this.#refreshInterval + this.#refreshJitter))) {
+			this.#refreshPending = true;
+
+			try {
+				this.#tokenPromise = this.#scheduler.backoff(() => this.#tokenGenerator(), 100, 'Read JWT token', 3);
+
+				const token = await this.#tokenPromise;
+
+				this.#refreshTimestamp = JwtProvider.#getTime();
+
+				return token;
+			} catch (error) {
+				this.#tokenPromise = null;
+				this.#refreshTimestamp = null;
+
+				throw error;
+			} finally {
+				this.#refreshPending = false;
+			}
+		}
+
+		return this.#tokenPromise;
+	}
+
+	/**
+	 * A factory for {@link JwtProvider} which is an alternative to the constructor.
+	 *
+	 * @public
+	 * @static
 	 * @exported
 	 * @param {Callbacks.JwtTokenGenerator} tokenGenerator - An anonymous function which returns a signed JWT token.
 	 * @param {Number=} refreshInterval - The number of milliseconds which must pass before a new JWT token is generated. A zero value means the token should never be refreshed. A null or undefined value means the token is not cached.
+	 * @returns {JwtProvider}
 	 */
-	class JwtProvider extends Disposable {
-		constructor(tokenGenerator, refreshInterval) {
-			super();
-
-			assert.argumentIsRequired(tokenGenerator, 'tokenGenerator', Function);
-			assert.argumentIsOptional(refreshInterval, 'refreshInterval', Number);
-
-			this._tokenGenerator = tokenGenerator;
-
-			this._tokenPromise = null;
-
-			this._refreshTimestamp = null;
-			this._refreshPending = false;
-
-			if (is.number(refreshInterval)) {
-				this._refreshInterval = Math.max(refreshInterval || 0, 0);
-				this._refreshJitter = random.range(0, Math.floor(this._refreshInterval / 10));
-			} else {
-				this._refreshInterval = null;
-				this._refreshJitter = null;
-			}
-
-			this._scheduler = new Scheduler();
-		}
-
-		/**
-		 * Reads the current token, refreshing if necessary.
-		 *
-		 * @public
-		 * @returns {Promise<String>}
-		 */
-		getToken() {
-			return Promise.resolve()
-				.then(() => {
-					if (this._refreshPending) {
-						return this._tokenPromise;
-					}
-
-					if (this._tokenPromise === null || this._refreshInterval === null || (this._refreshInterval > 0 && getTime() > (this._refreshTimestamp + this._refreshInterval + this._refreshJitter))) {
-						this._refreshPending = true;
-
-						this._tokenPromise = this._scheduler.backoff(() => this._tokenGenerator(), 100, 'Read JWT token', 3)
-							.then((token) => {
-								this._refreshTimestamp = getTime();
-								this._refreshPending = false;
-
-								return token;
-							}).catch((e) => {
-								this._tokenPromise = null;
-
-								this._refreshTimestamp = null;
-								this._refreshPending = false;
-
-								return Promise.reject(e);
-							});
-					}
-
-					return this._tokenPromise;
-				});
-		}
-
-		/**
-		 * A factory for {@link JwtProvider} which is an alternative to the constructor.
-		 *
-		 * @public
-		 * @static
-		 * @exported
-		 * @param {Callbacks.JwtTokenGenerator} tokenGenerator - An anonymous function which returns a signed JWT token.
-		 * @param {Number=} refreshInterval - The number of milliseconds which must pass before a new JWT token is generated. A zero value means the token should never be refreshed. A null or undefined value means the token is not cached.
-		 * @returns {JwtProvider}
-		 */
-		static fromTokenGenerator(tokenGenerator, refreshInterval) {
-			return new JwtProvider(tokenGenerator, refreshInterval);
-		}
-
-		/**
-		 * Builds a {@link JwtProvider} which will generate tokens impersonating the specified
-		 * user. These tokens will only work in the "test" environment.
-		 *
-		 * Recall, the "test" environment is not "secure" -- any data saved here can be accessed
-		 * by anyone (using this feature). Furthermore, data is periodically purged from the
-		 * test environment.
-		 *
-		 * @public
-		 * @static
-		 * @param {String} userId - The user identifier to impersonate.
-		 * @param {String} contextId - The context identifier of the user to impersonate.
-		 * @param {String=} permissions - The desired permission level.
-		 * @returns {JwtProvider}
-		 */
-		static forTest(userId, contextId, permissions) {
-			return getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'test', userId, contextId, permissions);
-		}
-
-		/**
-		 * Builds a {@link JwtProvider} which will generate tokens impersonating the specified
-		 * user. The "development" environment is for Barchart use only and access is restricted
-		 * to Barchart's internal network.
-		 *
-		 * @public
-		 * @static
-		 * @param {String} userId - The user identifier to impersonate.
-		 * @param {String} contextId - The context identifier of the user to impersonate.
-		 * @param {String=} permissions - The desired permission level.
-		 * @returns {JwtProvider}
-		 */
-		static forDevelopment(userId, contextId, permissions) {
-			return getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'dev', userId, contextId, permissions);
-		}
-
-		/**
-		 * Builds a {@link JwtProvider} which will generate tokens impersonating the specified
-		 * user. The "admin" environment is for Barchart use only and access is restricted
-		 * to Barchart's internal network.
-		 *
-		 * @public
-		 * @static
-		 * @param {String} userId - The user identifier to impersonate.
-		 * @param {String} contextId - The context identifier of the user to impersonate.
-		 * @param {String=} permissions - The desired permission level.
-		 * @returns {JwtProvider}
-		 */
-		static forAdmin(userId, contextId, permissions) {
-			return getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'admin', userId, contextId, permissions);
-		}
-
-		_onDispose() {
-			this._scheduler.dispose();
-			this._scheduler = null;
-		}
-
-		toString() {
-			return '[JwtProvider]';
-		}
+	static fromTokenGenerator(tokenGenerator, refreshInterval) {
+		return new JwtProvider(tokenGenerator, refreshInterval);
 	}
 
-	function getJwtProviderForImpersonation(host, environment, userId, contextId, permissions) {
+	/**
+	 * Builds a {@link JwtProvider} which will generate tokens impersonating the specified
+	 * user. These tokens will only work in the "test" environment.
+	 *
+	 * Recall, the "test" environment is not "secure" -- any data saved here can be accessed
+	 * by anyone (using this feature). Furthermore, data is periodically purged from the
+	 * test environment.
+	 *
+	 * @public
+	 * @static
+	 * @param {String} userId - The user identifier to impersonate.
+	 * @param {String} contextId - The context identifier of the user to impersonate.
+	 * @param {String=} permissions - The desired permission level.
+	 * @returns {JwtProvider}
+	 */
+	static forTest(userId, contextId, permissions) {
+		return JwtProvider.#getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'test', userId, contextId, permissions);
+	}
+
+	/**
+	 * Builds a {@link JwtProvider} which will generate tokens impersonating the specified
+	 * user. The "development" environment is for Barchart use only and access is restricted
+	 * to Barchart's internal network.
+	 *
+	 * @public
+	 * @static
+	 * @param {String} userId - The user identifier to impersonate.
+	 * @param {String} contextId - The context identifier of the user to impersonate.
+	 * @param {String=} permissions - The desired permission level.
+	 * @returns {JwtProvider}
+	 */
+	static forDevelopment(userId, contextId, permissions) {
+		return JwtProvider.#getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'dev', userId, contextId, permissions);
+	}
+
+	/**
+	 * Builds a {@link JwtProvider} which will generate tokens impersonating the specified
+	 * user. The "admin" environment is for Barchart use only and access is restricted
+	 * to Barchart's internal network.
+	 *
+	 * @public
+	 * @static
+	 * @param {String} userId - The user identifier to impersonate.
+	 * @param {String} contextId - The context identifier of the user to impersonate.
+	 * @param {String=} permissions - The desired permission level.
+	 * @returns {JwtProvider}
+	 */
+	static forAdmin(userId, contextId, permissions) {
+		return JwtProvider.#getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'admin', userId, contextId, permissions);
+	}
+
+	/**
+	 * @protected
+	 * @override
+	 */
+	_onDispose() {
+		this.#scheduler.dispose();
+		this.#scheduler = null;
+	}
+
+	toString() {
+		return '[JwtProvider]';
+	}
+
+	static #getJwtProviderForImpersonation(host, environment, userId, contextId, permissions) {
 		assert.argumentIsRequired(host, 'host', String);
 		assert.argumentIsRequired(environment, 'environment', String);
 		assert.argumentIsRequired(userId, 'userId', String);
@@ -196,9 +208,7 @@ module.exports = (() => {
 		return new JwtProvider(() => Gateway.invoke(tokenEndpoint, payload), DEFAULT_REFRESH_INTERVAL_MILLISECONDS);
 	}
 
-	function getTime() {
+	static #getTime() {
 		return (new Date()).getTime();
 	}
-
-	return JwtProvider;
-})();
+}
