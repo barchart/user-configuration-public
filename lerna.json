@@ -1,8 +1,4 @@
 {
 	"npmClient": "yarn",
-	"packages": [
-		"packages/**"
-	],
-	"version": "2.4.1",
-	"useWorkspaces": true
+	"version": "2.4.1"
 }

@@ -8,8 +8,6 @@ test
 example
 
 .gitignore
-.jshintrc
-gulpfile.js
 buildspec.yml
 
 .awspublish-barchart-examples
