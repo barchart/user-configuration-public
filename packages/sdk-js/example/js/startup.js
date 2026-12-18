@@ -1,160 +1,157 @@
-const version = require('./../../lib/index').version;
+import { UserConfigurationGateway, version } from '../../lib/index.js';
+import JwtProvider from '../../lib/security/JwtProvider.js';
 
-const JwtProvider = require('./../../lib/security/JwtProvider'),
-	UserConfigurationGateway = require('./../../lib/gateway/UserConfigurationGateway');
+class PageModel {
+	#gateway;
+	#connecting;
+	#preferences;
 
-(() => {
-	'use strict';
+	constructor() {
+		this.#gateway = null;
 
-	var PageModel = function() {
-		var that = this;
+		this.connected = ko.observable(false);
+		this.#connecting = ko.observable(false);
 
-		that.gateway = null;
+		this.context = ko.observable('barchart');
 
-		that.connected = ko.observable(false);
-		that.connecting = ko.observable(false);
+		this.user = ko.observable('113692067');
+		this.userDescription = ko.observable(null);
 
-		that.context = ko.observable('barchart');
+		this.environment = ko.observable('test');
+		this.environmentDescription = ko.observable(null);
 
-		that.user = ko.observable('113692067');
-		that.userDescription = ko.observable(null);
+		this.#preferences = ko.observable(null);
 
-		that.environment = ko.observable('test');
-		that.environmentDescription = ko.observable(null);
+		this.console = ko.observableArray([ ]);
+		this.version = ko.observable({ });
 
-		that.preferences = ko.observable(null);
+		this.activeTemplate = ko.observable('disconnected-template');
 
-		that.console = ko.observableArray([ ]);
-		that.version = ko.observable({ });
-
-		that.activeTemplate = ko.observable('disconnected-template');
-
-		that.loaded = ko.computed(function() {
-			return that.preferences() !== null;
+		this.loaded = ko.computed(() => {
+			return this.#preferences() !== null;
 		});
 
-		that.canConnect = ko.computed(function() {
-			return !that.connecting() && !that.connected() && (that.environment().toLowerCase() === 'dev' || that.environment().toLowerCase() === 'test');
+		this.canConnect = ko.computed(() => {
+			return !this.#connecting() && !this.connected() && (this.environment().toLowerCase() === 'dev' || this.environment().toLowerCase() === 'test');
 		});
-		that.canDisconnect = ko.computed(function() {
-			return that.connected();
+		this.canDisconnect = ko.computed(() => {
+			return this.connected();
 		});
+	}
 
-		var writeConsoleText = function(text) {
-			that.console.push(text);
-		};
+	#writeConsoleText(text) {
+		this.console.push(text);
+	}
 
-		var writeConsoleObject = function(data) {
-			that.console.push(JSON.stringify(data, null, 2));
-		};
+	#writeConsoleObject(data) {
+		this.console.push(JSON.stringify(data, null, 2));
+	}
 
-		that.connect = function() {
-			that.disconnect();
+	async connect() {
+		this.disconnect();
 
-			that.connecting(true);
+		this.#connecting(true);
 
-			let gatewayPromise;
+		let started = false;
 
-			if (that.environment().toLowerCase() === 'dev') {
-				gatewayPromise = UserConfigurationGateway.forDevelopment(JwtProvider.forDevelopment(that.user(), that.context()));
-			} else if (that.environment().toLowerCase() === 'test') {
-				gatewayPromise = UserConfigurationGateway.forTest(JwtProvider.forTest(that.user(), that.context()));
+		try {
+			const environment = this.environment().toLowerCase();
+
+			if (environment === 'dev') {
+				this.#gateway = await UserConfigurationGateway.forDevelopment(JwtProvider.forDevelopment(this.user(), this.context()));
+			} else if (environment === 'test') {
+				this.#gateway = await UserConfigurationGateway.forTest(JwtProvider.forTest(this.user(), this.context()));
 			} else {
-				gatewayPromise = Promise.reject();
+				throw new Error('Unsupported environment.');
 			}
 
-			gatewayPromise.then((gateway) => {
-				that.gateway = gateway;
+			const data = await this.#gateway.readServiceMetadata();
 
-				return gateway.readServiceMetadata()
-					.then((data) => {
-						that.version({ sdk: version, api: data.server.semver});
+			this.version({ sdk: version, api: data.server.semver });
 
-						that.userDescription(data.user.id + '@' + data.context.id);
-						that.environmentDescription(that.gateway.environment);
+			this.userDescription(data.user.id + '@' + data.context.id);
+			this.environmentDescription(this.#gateway.environment);
 
-						that.activeTemplate('console-template');
+			this.activeTemplate('console-template');
 
-						return true;
-					});
-			}).catch((e) => {
-				console.log(e);
+			started = true;
+		} catch (error) {
+			console.log(error);
 
-				writeConsoleObject(e);
+			this.#writeConsoleObject(error);
+		}
 
-				return false;
-			}).then((started) => {
-				that.connecting(false);
+		this.#connecting(false);
 
-				if (started) {
-					that.connected(true);
+		if (started) {
+			this.connected(true);
 
-					return that.readConfiguration(false);
-				} else {
-					that.disconnect();
-				}
-			});
-		};
-		that.disconnect = function() {
-			if (that.gateway === null) {
-				return;
-			}
+			return this.#readConfiguration(false);
+		}
 
-			if (that.gateway) {
-				that.gateway.dispose();
-				that.gateway = null;
-			}
+		this.disconnect();
+	}
 
-			that.console.removeAll();
+	disconnect() {
+		if (this.#gateway === null) {
+			return;
+		}
 
-			that.preferences(null);
+		if (this.#gateway) {
+			this.#gateway.dispose();
+			this.#gateway = null;
+		}
 
-			that.environmentDescription(null);
-			that.userDescription(null);
+		this.console.removeAll();
 
-			//that.version({ });
+		this.#preferences(null);
 
-			that.connecting(false);
-			that.connected(false);
+		this.environmentDescription(null);
+		this.userDescription(null);
 
-			that.activeTemplate('disconnected-template');
-		};
+		//this.version({ });
 
-		that.readConfiguration = function(clear) {
-			if (clear) {
-				that.console.removeAll();
-			}
+		this.#connecting(false);
+		this.connected(false);
 
-			var action = 'userConfigurationGateway.readConfiguration()';
+		this.activeTemplate('disconnected-template');
+	}
 
-			return that.gateway.readConfiguration()
-				.then(function(data) {
-					writeConsoleText(action);
-					writeConsoleObject(data);
+	async #readConfiguration(clear) {
+		if (clear) {
+			this.console.removeAll();
+		}
 
-					that.preferences(data);
-				}).catch((e) => {
-					writeConsoleText(action);
-					writeConsoleText(e);
+		const action = 'userConfigurationGateway.readConfiguration()';
 
-					that.preferences(null);
-				});
-		};
+		try {
+			const data = await this.#gateway.readConfiguration();
 
-		that.handleLoginKeypress = function(d, e) {
-			var enterKey = e.keyCode === 13;
+			this.#writeConsoleText(action);
+			this.#writeConsoleObject(data);
 
-			if (enterKey) {
-				that.connect();
-			}
+			this.#preferences(data);
+		} catch (error) {
+			this.#writeConsoleText(action);
+			this.#writeConsoleText(error);
 
-			return !enterKey;
-		};
-	};
+			this.#preferences(null);
+		}
+	}
 
-	$(document).ready(function() {
-		var pageModel = new PageModel();
+	handleLoginKeypress(d, e) {
+		const enterKey = e.keyCode === 13;
 
-		ko.applyBindings(pageModel, $('body')[0]);
-	});
-})();
+		if (enterKey) {
+			this.connect();
+		}
+
+		return !enterKey;
+	}
+}
+
+$(document).ready(function() {
+	const pageModel = new PageModel();
+
+	ko.applyBindings(pageModel, $('body')[0]);
+});
