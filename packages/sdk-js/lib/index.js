@@ -1,5 +1,7 @@
+import metadata from '../package.json' with { type: 'json' };
+
 import UserConfigurationGateway from './gateway/UserConfigurationGateway.js';
 
-const version = '2.4.1';
+const version = metadata.version;
 
 export { UserConfigurationGateway, version };

@@ -33,7 +33,6 @@
   "scripts": {
     "build": "esbuild example/js/startup.js --bundle --minify --target=es2018 --outfile=example/example.js",
     "lint": "eslint .",
-    "version": "node ../../tools/embed-version.js",
     "postversion": "lerna publish from-package"
   },
   "repository": {
