@@ -5,13 +5,14 @@
  */
 
 /**
- * An object describing ad hoc preferences for a user.
+ * An object describing ad hoc preferences for a user. Any property can be included, the
+ * schema is defined (and interpreted) by the consumer.
  *
  * @typedef UserConfiguration
  * @type Object
  * @memberOf Schema
- * @property {String} user - The user identifier for the watchlist's owner. Omit when creating a new watchlist — the backend will assign.
- * @property {String} context - The context identifier for the watchlist's owner. Omit when creating a new watchlist — the backend will assign.
+ * @property {Object=} watchlist - Ad hoc preferences for watchlists.
+ * @property {Object=} portfolio - Ad hoc preferences for portfolios.
  */
 
 /**
