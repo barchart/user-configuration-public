@@ -12,7 +12,7 @@ This library has been published as a *public* package to NPM as [@barchart/user-
 
 ### Build
 
-Source code is written in [ES2018](https://en.wikipedia.org/wiki/ECMAScript#9th_Edition_%E2%80%93_ECMAScript_2018). Consequently, transpilation (or polyfill use) is recommended for use in web browsers.
+Source code is written in [ES2022](https://en.wikipedia.org/wiki/ECMAScript_version_history#13th_edition_%E2%80%93_ECMAScript_2022). Consequently, transpilation (or polyfill use) is recommended for use in web browsers.
 
 ### License
 
